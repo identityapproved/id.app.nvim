@@ -82,3 +82,21 @@ Snacks.toggle
     end,
   })
   :map("<leader>uk")
+
+-- Built-in gx waits 1s on xdg-open, which on sway (generic mode) runs firefox in
+-- the foreground and times out. vim.ui.open already detaches, so don't wait.
+local function ui_open(target)
+  local _, err = vim.ui.open(target)
+  if err then
+    vim.notify(err, vim.log.levels.ERROR)
+  end
+end
+vim.keymap.set("n", "gx", function()
+  for _, url in ipairs(require("vim.ui")._get_urls()) do
+    ui_open(url)
+  end
+end, { desc = "Open URI under cursor" })
+vim.keymap.set("x", "gx", function()
+  local lines = vim.fn.getregion(vim.fn.getpos("."), vim.fn.getpos("v"), { type = vim.fn.mode() })
+  ui_open(table.concat(vim.iter(lines):map(vim.trim):totable()))
+end, { desc = "Open selection as URI" })
