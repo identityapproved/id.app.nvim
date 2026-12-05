@@ -12,4 +12,7 @@ return {
   -- plugin config functions. Setting it here is the only way to win; a
   -- `vim.cmd.colorscheme` in a config function gets overwritten by tokyonight.
   { "LazyVim/LazyVim", opts = { colorscheme = "lain" } },
+  -- LazyVim's core spec declares these; lazy = true still installs and updates them.
+  { "folke/tokyonight.nvim", enabled = false },
+  { "catppuccin/nvim", name = "catppuccin", enabled = false },
 }
