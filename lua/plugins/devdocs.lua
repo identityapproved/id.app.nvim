@@ -1,6 +1,6 @@
 -- Offline documentation browser (DevDocs.io sets). The initial `:DevDocs install`
 -- fetch needs network; after that the docs live under stdpath("data") and are
--- browsed entirely offline as markdown, so glow.nvim handles the rendering.
+-- browsed entirely offline as markdown, so glow (<leader>p) handles the rendering.
 -- `:DevDocs install` lists the exact doc names (Python needs the version suffix,
 -- e.g. python~3.13).
 return {
