@@ -8,7 +8,7 @@
 -- replacing. This is also why fzf-lua is a dependency here.
 --
 -- Bound under <leader>r, not NormalNvim's <leader>m: marks.nvim owns <leader>m*
--- here (and mistake.nvim <leader>ms*). <leader>r is unused -- LazyVim only takes
+-- here. <leader>r is unused -- LazyVim only takes
 -- it in the refactoring extra, which is not enabled.
 
 return {

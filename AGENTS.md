@@ -20,11 +20,11 @@
 
 ## Testing Guidelines
 - No automated test suite exists; rely on headless health checks (`nvim --headless "+checkhealth" +qa`) when changing core setup.
-- For plugin changes, open Neovim and exercise related commands/keymaps (e.g., Taskwarrior bindings `<leader>ta`, Mistake entries `<leader>ma`).
+- For plugin changes, open Neovim and exercise related commands/keymaps (e.g., Taskwarrior bindings `<leader>ta`).
 - Validate new keymaps do not collide with LazyVim defaults and that required external tools (e.g., `task`) are installed.
 
 ## Commit & Pull Request Guidelines
 - Repository has no recorded Git history; prefer Conventional Commits (`feat:`, `fix:`, `chore:`) to keep future history readable.
-- Scope commits narrowly (one feature/fix) and mention touched modules (`plugins/mistake`, `config/taskwarrior`).
+- Scope commits narrowly (one feature/fix) and mention touched modules (`plugins/compiler`, `config/taskwarrior`).
 - Pull requests should describe motivation, notable config changes, manual validation steps, and any external tool requirements; include before/after notes for UX-facing tweaks (keymaps, commands, visuals).
 - Avoid editing `lazy-lock.json` by hand; let Lazy manage it and include the updated lockfile when plugin versions change.
