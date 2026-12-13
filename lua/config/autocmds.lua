@@ -241,16 +241,18 @@ vim.api.nvim_create_autocmd("BufWritePre", {
 -- LazyVim's resize_splits runs `tabdo wincmd =`. :tabdo moves off a
 -- 'winfixbuf' window (codewars.nvim's code pane) and splits it when the tab
 -- has no previous window, so a tmux zoom duplicated the pane. Same
--- equalizing, without :tabdo.
-pcall(vim.api.nvim_del_augroup_by_name, "lazyvim_resize_splits")
-vim.api.nvim_create_autocmd("VimResized", {
-  group = vim.api.nvim_create_augroup("custom_resize_splits", { clear = true }),
-  callback = function()
-    local current = vim.api.nvim_get_current_tabpage()
-    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
-      vim.api.nvim_set_current_tabpage(tab)
-      vim.cmd("wincmd =")
-    end
-    vim.api.nvim_set_current_tabpage(current)
-  end,
-})
+-- equalizing, without :tabdo. Fixed upstream in 0.13 (vim-patch 9.2.0702).
+if vim.fn.has("nvim-0.13") == 0 then
+  pcall(vim.api.nvim_del_augroup_by_name, "lazyvim_resize_splits")
+  vim.api.nvim_create_autocmd("VimResized", {
+    group = vim.api.nvim_create_augroup("custom_resize_splits", { clear = true }),
+    callback = function()
+      local current = vim.api.nvim_get_current_tabpage()
+      for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+        vim.api.nvim_set_current_tabpage(tab)
+        vim.cmd("wincmd =")
+      end
+      vim.api.nvim_set_current_tabpage(current)
+    end,
+  })
+end
