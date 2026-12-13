@@ -41,6 +41,16 @@ map("t", "<C-j>", term_nav("j"), { expr = true, desc = "Focus lower window" })
 map("t", "<C-k>", term_nav("k"), { expr = true, desc = "Focus upper window" })
 map("t", "<C-l>", term_nav("l"), { expr = true, desc = "Focus right window" })
 
+-- <Esc> also clears multicursors: vim-tmux-navigator owns 0.13's CTRL-L.
+local mc_ns = vim.api.nvim_create_namespace("nvim.multicursor")
+map("n", "<esc>", function()
+  if #vim.api.nvim_buf_get_extmarks(0, mc_ns, 0, -1, { limit = 1 }) > 0 then
+    vim.api.nvim_buf_clear_namespace(0, mc_ns, 0, -1)
+  end
+  vim.cmd("noh")
+  LazyVim.cmp.actions.snippet_stop()
+end, { desc = "Escape, clear hlsearch and multicursors" })
+
 map("n", "<leader>zn", "<cmd>ZkNewPrompt<cr>", { desc = "Zk new note (prompt/date)" })
 
 -- Note <leader>W, not <leader>w -- the lower case key is LazyVim's window group.
