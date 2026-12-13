@@ -61,10 +61,13 @@ require("lazy").setup({
         "gzip",
         -- "matchit",
         -- "matchparen",
-        -- "netrwPlugin",
+        -- 0.13's built-in dir buffer owns directories; netrw would race it.
+        "netrwPlugin",
         "tarPlugin",
         "tohtml",
         "tutor",
+        -- 0.13 renamed plugin/zipPlugin.vim to plugin/zip.lua.
+        "zip",
         "zipPlugin",
       },
     },
