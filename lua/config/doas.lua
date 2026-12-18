@@ -1,3 +1,4 @@
+-- Doas
 -- Write root-owned files (/etc on the Void and Gentoo hosts) without reopening
 -- nvim as root. These hosts have no sudo, and doas reads its passphrase from
 -- /dev/tty, which vim.fn.system() cannot drive. Priming the persist timestamp
@@ -5,6 +6,10 @@
 -- caller's ppid, start time and session id, and a terminal job gets its own
 -- session from the pty's setsid(). So the privileged command itself has to run
 -- in the terminal, where doas can prompt.
+
+--    Functions:
+--      -> write - write the buffer to a root-owned path through doas
+
 local M = {}
 
 ---Serialise the current buffer to a temp file. nvim does the writing so
@@ -16,7 +21,10 @@ local function snapshot()
   return tmp
 end
 
--- dd writes through the existing inode, so the target keeps its owner and mode.
+--- dd writes through the existing inode, so the target keeps its owner and mode.
+--- @param tmp string source temp file
+--- @param path string target path
+--- @return string[] argv
 local function dd(tmp, path)
   return { "dd", "if=" .. tmp, "of=" .. path, "bs=1048576" }
 end
@@ -45,7 +53,12 @@ local function in_terminal(cmd, on_done)
           pcall(vim.api.nvim_buf_delete, buf, { force = true })
         else
           vim.bo[buf].modifiable = false
-          vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, desc = "Close" })
+          vim.keymap.set(
+            "n",
+            "q",
+            "<cmd>close<cr>",
+            { buffer = buf, desc = "Close" }
+          )
         end
         on_done(code == 0)
       end)
@@ -67,9 +80,7 @@ function M.write(path)
   local tmp = snapshot()
   local function finish(ok)
     vim.fn.delete(tmp)
-    if not ok then
-      return
-    end
+    if not ok then return end
     if path == vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ":p") then
       vim.bo[bufnr].modified = false
     end
@@ -79,14 +90,15 @@ function M.write(path)
   -- A live persist timestamp or a nopass rule means no prompt is needed, so try
   -- that first and skip the terminal entirely.
   vim.fn.system(vim.list_extend({ "doas", "-n" }, dd(tmp, path)))
-  if vim.v.shell_error == 0 then
-    return finish(true)
-  end
+  if vim.v.shell_error == 0 then return finish(true) end
 
   -- doas needs a tty. Run the same command there, where it can ask.
   in_terminal(vim.list_extend({ "doas" }, dd(tmp, path)), function(ok)
     if not ok then
-      vim.notify("doas: write failed, see the doas window (q closes it)", vim.log.levels.ERROR)
+      vim.notify(
+        "doas: write failed, see the doas window (q closes it)",
+        vim.log.levels.ERROR
+      )
     end
     finish(ok)
   end)

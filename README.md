@@ -1,6 +1,6 @@
 # `id.app.nvim` config
 
-Personal Neovim configuration built on top of LazyVim, tuned for security research, lab work, writeups, and fast note-taking.
+Personal Neovim 0.13 configuration (no distro, lazy.nvim, native features first), tuned for security research, lab work, writeups, and fast note-taking.
 
 This repository is meant to be the source of truth for `~/.config/nvim` across machines.
 
@@ -13,13 +13,13 @@ This setup is optimized for a security / hacking workflow rather than general-pu
 - HTB / lab templates for enumeration, post-exploitation, and privesc notes
 - Python templates for validation-oriented CVE / PoC work
 - Terminal-heavy workflows with fast splits, fzf, and search-first navigation
-- Language tooling centered on Python, Go, Rust, TypeScript, and Nim
+- Language tooling centered on Python, Go, Rust, C, and Lua
 
 The bias is toward speed, structured notes, reproducible commands, and lightweight PoC scaffolding.
 
 ## 🛠 Requirements
 
-- Neovim `>= 0.9` (recommended: latest stable)
+- Neovim `>= 0.13`
 - Git
 - A Nerd Font (recommended for icons)
 - `ripgrep` (`rg`)
@@ -95,11 +95,14 @@ nvim --headless "+Lazy! check" +qa
 ## ⋮ ⌗ ┆ Repo Layout
 
 - `init.lua`: Neovim entrypoint
-- `lua/config/`: core config (options, keymaps, autocmds, bootstrap)
-- `lua/plugins/`: plugin specs and plugin-specific setup
+- `lua/config/`: core config (options, lazy bootstrap, autocmds, one central
+  keymaps table, ui toggles, shared helpers) and feature modules
+- `lua/plugins/`: one narrow category per file (`lsp.lua`, `search.lua`,
+  `git.lua`, ...), no plugin `keys`
 - `templates/`: reusable note and code templates, including security and HTB workflows
 - `snippets/`: custom snippets
 - `lazy-lock.json`: pinned plugin versions
+- `.stylua.toml`, `selene.toml`, `vim.yml`: formatter and linter config
 
 ## ☕︎‧₊˚⏱ Workflow Highlights ٠࣪⋆₊˚ᵎ
 
@@ -112,7 +115,7 @@ nvim --headless "+Lazy! check" +qa
 
 ### Focus mode
 
-- `<leader>zm` toggles Zen Mode
+- `<leader>uz` toggles Zen Mode
 
 ### Security templates
 

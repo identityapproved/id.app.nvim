@@ -1,45 +1,83 @@
--- mdformat is a pure-Python markdown formatter (no node/npm needed). The bare
--- package, however, treats YAML frontmatter as a setext heading and destroys
--- it, so we run it from a dedicated venv that also has mdformat-frontmatter and
--- mdformat-gfm installed. The venv is pinned by absolute path (like the
--- basedpyright cmd in python.lua) so a Mason update can't silently swap in the
--- plugin-less binary and start mangling note frontmatter again.
---
--- One-time setup (network step, run manually):
---   python3 -m venv ~/.local/share/nvim/tools/mdformat
---   ~/.local/share/nvim/tools/mdformat/bin/python -m pip install \
---     mdformat mdformat-frontmatter mdformat-gfm
-local mdformat_bin = vim.fn.expand("$HOME/.local/share/nvim/tools/mdformat/bin/mdformat")
+-- Markdown
+-- Markdown editing helpers and inline images. Formatting (mdformat) lives
+-- in format.lua; link, template and typography helpers in lua/config/.
+
+--    Sections:
+--      -> markdown-plus.nvim  [lists, tables, links, callouts]
+--      -> image.nvim          [inline images]
 
 return {
-  -- Wire mdformat (from the dedicated venv) as the markdown formatter. LazyVim
-  -- runs it on save via the global autoformat. The prettier extra used to
-  -- provide this. If the venv isn't built yet, conform finds no command and
-  -- simply skips formatting -- it never falls back to a frontmatter-eating one.
+  -- markdown-plus.nvim [lists, tables, links, callouts]
+  -- https://github.com/yousefhadder/markdown-plus.nvim
   {
-    "stevearc/conform.nvim",
-    optional = true,
+    "yousefhadder/markdown-plus.nvim",
+    ft = "markdown",
+    config = function()
+      require("markdown-plus").setup({
+        enabled = true,
+        features = {
+          list_management = false,
+          text_formatting = true,
+          headers_toc = true,
+          links = true,
+          images = true,
+          quotes = true,
+          callouts = true,
+          code_block = true,
+          table = true,
+          footnotes = true,
+        },
+        footnotes = {
+          section_header = "Footnotes",
+          confirm_delete = true,
+        },
+        keymaps = {
+          enabled = true,
+        },
+        toc = {
+          initial_depth = 2,
+        },
+        callouts = {
+          default_type = "NOTE",
+          custom_types = {},
+        },
+        table = {
+          auto_format = true,
+          default_alignment = "left",
+          confirm_destructive = true,
+          keymaps = {
+            enabled = true,
+            prefix = "<leader>t",
+            insert_mode_navigation = true,
+          },
+        },
+        filetypes = { "markdown" },
+      })
+    end,
+  },
+
+  -- image.nvim [inline images]
+  -- https://github.com/3rd/image.nvim
+  -- NOTE: disabled inside tmux, where the kitty protocol does not pass.
+  {
+    "3rd/image.nvim",
+    -- NOTE: no rockspec build: the magick rock only serves magick_rock,
+    -- and the default processor is magick_cli.
+    build = false,
+    ft = { "markdown" },
+    enabled = function() return vim.env.TMUX == nil end,
     opts = {
-      formatters_by_ft = {
-        markdown = { "mdformat", "hr_dashes" },
-        ["markdown.mdx"] = { "mdformat", "hr_dashes" },
-      },
-      formatters = {
-        mdformat = { command = mdformat_bin },
-        -- mdformat hardcodes thematic breaks as a 70-underscore line (no CLI
-        -- option to change it). Rewrite exactly that line back to `---` so
-        -- horizontal rules keep their conventional form.
-        hr_dashes = {
-          format = function(_, _, lines, callback)
-            local hr = string.rep("_", 70)
-            local out = {}
-            for i, line in ipairs(lines) do
-              out[i] = (line == hr) and "---" or line
-            end
-            callback(nil, out)
-          end,
+      backend = "kitty",
+      integrations = {
+        markdown = {
+          enabled = true,
+          clear_in_insert_mode = false,
+          download_remote_images = true,
+          only_render_image_at_cursor = false,
+          floating = true,
         },
       },
+      kitty_method = "normal",
     },
   },
 }

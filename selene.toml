@@ -1,0 +1,8 @@
+std = "lua51+vim"
+
+[lints]
+mixed_table = "allow"
+# stylua collapse_simple_statement = "Always" writes one-line bodies
+multiple_statements = "allow"
+# \u{...} is valid LuaJIT; glyphs are written as escapes on purpose
+bad_string_escape = "allow"

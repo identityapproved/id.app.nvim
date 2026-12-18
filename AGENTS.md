@@ -1,30 +1,41 @@
 # Repository Guidelines
 
-## Project Structure & Module Organization
-- Neovim entrypoint lives in `init.lua`, which bootstraps LazyVim via `lua/config/lazy.lua`.
-- Core settings live under `lua/config/` (`options.lua`, `keymaps.lua`, `autocmds.lua`, `taskwarrior.lua`). Add new shared helpers here instead of inside plugins.
-- Plugin specs sit in `lua/plugins/` as individual Lua tables; `.bak` files are examples/disabled specs. Keep one feature per file.
-- Tooling config is at `stylua.toml` (formatting), `lazy-lock.json` (plugin versions), and `lazyvim.json` (LazyVim defaults). Do not hand-edit the lockfile.
+Neovim 0.13 config, no distro. Code style and layout follow the
+`nvim-config` skill (NormalNvim-derived); load it before editing any file
+here.
 
-## Build, Test, and Development Commands
-- `nvim --headless "+Lazy! sync" +qa` installs/updates plugins; run after adding or editing specs.
-- `nvim --headless "+Lazy! check" +qa` validates plugin availability and reports missing dependencies.
-- `stylua .` formats all Lua per `stylua.toml`; run before submitting changes.
-- Launch locally with `nvim` (using this repo as `~/.config/nvim` or `-u` flag) to manually verify keymaps and plugins.
+## Layout
 
-## Coding Style & Naming Conventions
-- Format with Stylua (2-space indentation, 120-column wrap). Avoid trailing whitespace and align tables compactly.
-- Name modules and files with `snake_case` (config) or concise feature-focused filenames (plugins). Prefer descriptive keymap descriptions (`desc` fields).
-- Keep plugin specs declarative: return a table; use `opts` for configuration and `config` only when imperative setup is required.
-- Keep comments brief and purposeful (why over what); rely on LazyVim defaults where possible instead of re-defining.
+- `init.lua`: leaders, guarded module loader, load order.
+- `lua/config/`: options, lazy (plugin manager), autocmds (fires the
+  `User File`, `User GitFile`, `User Deferred` load events), keymaps (one
+  central maps table), util (shared helpers), ui (toggles), icons, and
+  feature helpers (taskwarrior, mdlinks, todo, marks, ...).
+- `lua/plugins/<category>.lua`: one narrow category per file, no
+  subdirectories. `.bak` files are disabled specs; leave them alone.
+- `.stylua.toml` (79 columns), `selene.toml` + `vim.yml`,
+  `lazy-lock.json` (managed by lazy.nvim, never hand-edited).
 
-## Testing Guidelines
-- No automated test suite exists; rely on headless health checks (`nvim --headless "+checkhealth" +qa`) when changing core setup.
-- For plugin changes, open Neovim and exercise related commands/keymaps (e.g., Taskwarrior bindings `<leader>ta`).
-- Validate new keymaps do not collide with LazyVim defaults and that required external tools (e.g., `task`) are installed.
+## Rules
 
-## Commit & Pull Request Guidelines
-- Repository has no recorded Git history; prefer Conventional Commits (`feat:`, `fix:`, `chore:`) to keep future history readable.
-- Scope commits narrowly (one feature/fix) and mention touched modules (`plugins/compiler`, `config/taskwarrior`).
-- Pull requests should describe motivation, notable config changes, manual validation steps, and any external tool requirements; include before/after notes for UX-facing tweaks (keymaps, commands, visuals).
-- Avoid editing `lazy-lock.json` by hand; let Lazy manage it and include the updated lockfile when plugin versions change.
+- Native 0.13 features before plugins; specs stay portable to `vim.pack`
+  (plain `opts`, no plugin `keys`, no cross-file opts merging, no
+  `VeryLazy`).
+- `defaults.lazy = true`; eager plugins carry a why-comment.
+- All keymaps live in `lua/config/keymaps.lua`; plugin keys are guarded
+  with `util.is_available`.
+
+## Checks
+
+- `nvim --headless +qa` prints nothing on stderr.
+- `stylua --check <touched files>`; `selene <touched files>` when
+  installed.
+- `:checkhealth lazy` shows no new errors.
+- Plugin installs and updates (`:Lazy sync`, `:Lazy update`, Mason) are
+  run by the user.
+
+## Commits
+
+- Conventional Commits scoped to the touched module
+  (`plugins/lsp`, `config/keymaps`); only when the user asks.
+- Include `lazy-lock.json` when plugin versions change.

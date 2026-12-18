@@ -1,8 +1,14 @@
+-- Markdown links
 -- Collect local links/references from a Markdown buffer and pick one with Snacks.
 --
 -- Handles inline links, images, wiki links, reference usages and reference
 -- definitions. External targets (http, mailto, ...) are skipped on purpose:
 -- this is for navigating the local note tree.
+
+--    Functions:
+--      -> collect    - local links and references of a buffer
+--      -> peek       - open the link under the cursor in a float
+--      -> find_links - pick a local link in the buffer and follow it
 
 local M = {}
 
@@ -17,11 +23,15 @@ local KIND_LABEL = {
   anchor = "anchor",
 }
 
+--- @param path? string
+--- @return boolean
 local function file_exists(path)
   local stat = path and uv.fs_stat(path)
   return stat ~= nil and stat.type == "file"
 end
 
+--- @param target string
+--- @return boolean
 local function is_external(target)
   return target:match("^%a[%w+.-]*://") ~= nil
     or target:match("^mailto:") ~= nil
@@ -29,6 +39,8 @@ local function is_external(target)
     or target:match("^www%.") ~= nil
 end
 
+--- @param target string
+--- @return string
 local function clean_target(target)
   local s = vim.trim(target)
   s = s:gsub("^<(.*)>$", "%1")
@@ -37,13 +49,12 @@ local function clean_target(target)
   return vim.trim(s)
 end
 
-local function project_root()
-  local ok, root = pcall(function()
-    return LazyVim.root({ buf = 0, normalize = true })
-  end)
-  return (ok and root) or uv.cwd()
-end
+--- @return string
+local function project_root() return require("config.util").root(0) end
 
+--- GitHub-style heading anchor.
+--- @param text string
+--- @return string
 local function slugify(text)
   local s = vim.trim(text):lower()
   s = s:gsub("[^%w%s%-_]", "")
@@ -51,33 +62,33 @@ local function slugify(text)
   return s
 end
 
--- Ranges covered by inline code spans, so `[[foo]]` inside backticks is ignored.
+--- Ranges covered by inline code spans, so `[[foo]]` inside backticks is ignored.
+--- @param line string
+--- @return integer[][] {start, end} byte ranges
 local function code_span_ranges(line)
   local ranges, init = {}, 1
   while true do
     local s, e = line:find("`+", init)
-    if not s then
-      break
-    end
+    if not s then break end
     local ticks = line:sub(s, e)
     local s2, e2 = line:find(ticks, e + 1, true)
-    if not s2 then
-      break
-    end
+    if not s2 then break end
     table.insert(ranges, { s, e2 })
     init = e2 + 1
   end
   return ranges
 end
 
+--- Append the links found on one line to entries.
+--- @param line string
+--- @param lnum integer
+--- @param entries table[]
 local function scan_line(line, lnum, entries)
   local occupied = code_span_ranges(line)
 
   local function add(s, e, kind, label, target)
     for _, r in ipairs(occupied) do
-      if s <= r[2] and e >= r[1] then
-        return
-      end
+      if s <= r[2] and e >= r[1] then return end
     end
     table.insert(occupied, { s, e })
     table.insert(entries, {
@@ -101,14 +112,10 @@ local function scan_line(line, lnum, entries)
   local init = 1
   while true do
     local s, e, inner = line:find("%[%[([^%]]+)%]%]", init)
-    if not s then
-      break
-    end
+    if not s then break end
     local name, label = inner:match("^([^|]+)|(.*)$")
     name = name or inner
-    if s > 1 and line:sub(s - 1, s - 1) == "!" then
-      s = s - 1
-    end
+    if s > 1 and line:sub(s - 1, s - 1) == "!" then s = s - 1 end
     add(s, e, "wiki", label or name, name)
     init = e + 1
   end
@@ -122,19 +129,19 @@ local function scan_line(line, lnum, entries)
     init = 1
     while true do
       local s, e, label, target = line:find(spec.pat, init)
-      if not s then
-        break
-      end
+      if not s then break end
       add(s, e, spec.kind, label, target)
       init = e + 1
     end
   end
 end
 
+--- Lines of a file, from its buffer when loaded.
+--- @param path string
+--- @param cache table<string, string[]>
+--- @return string[]
 local function read_lines(path, cache)
-  if cache[path] ~= nil then
-    return cache[path]
-  end
+  if cache[path] ~= nil then return cache[path] end
   local lines = {}
   local bufnr = vim.fn.bufnr(path)
   if bufnr > 0 and vim.api.nvim_buf_is_loaded(bufnr) then
@@ -147,34 +154,39 @@ local function read_lines(path, cache)
   return lines
 end
 
+--- Line of the heading matching an anchor.
+--- @param path? string
+--- @param anchor? string
+--- @param cache table<string, string[]>
+--- @return integer?
 local function anchor_lnum(path, anchor, cache)
-  if not path or not anchor or anchor == "" then
-    return nil
-  end
+  if not path or not anchor or anchor == "" then return nil end
   local want = slugify(anchor)
   for i, line in ipairs(read_lines(path, cache)) do
     local title = line:match("^#+%s+(.+)$")
-    if title and slugify(title:gsub("%s*#+%s*$", "")) == want then
-      return i
-    end
+    if title and slugify(title:gsub("%s*#+%s*$", "")) == want then return i end
   end
   return nil
 end
 
+--- @param target string link target
+--- @param base_dir string directory of the linking file
+--- @return string? path existing file
+--- @return string? missing the path tried
 local function resolve_relative(target, base_dir)
   local p = vim.fs.normalize(target)
-  if not p:match("^/") then
-    p = vim.fs.normalize(base_dir .. "/" .. p)
-  end
-  if file_exists(p) then
-    return p
-  end
+  if not p:match("^/") then p = vim.fs.normalize(base_dir .. "/" .. p) end
+  if file_exists(p) then return p end
   if not p:match("%.[%w]+$") and file_exists(p .. ".md") then
     return p .. ".md"
   end
   return nil, p
 end
 
+--- @param name string wiki link name
+--- @param base_dir string directory of the linking file
+--- @return string? path existing file
+--- @return string? missing the path tried
 local function resolve_wiki(name, base_dir)
   local candidates = { name }
   if not name:match("%.[%w]+$") then
@@ -183,9 +195,7 @@ local function resolve_wiki(name, base_dir)
 
   for _, candidate in ipairs(candidates) do
     local found = resolve_relative(candidate, base_dir)
-    if found then
-      return found
-    end
+    if found then return found end
   end
 
   local wanted = candidates[1]
@@ -200,9 +210,7 @@ local function resolve_wiki(name, base_dir)
         return vim.fs.normalize(hit)
       end
     end
-    if hits[1] then
-      return vim.fs.normalize(hits[1])
-    end
+    if hits[1] then return vim.fs.normalize(hits[1]) end
   end
 
   return nil, vim.fs.normalize(base_dir .. "/" .. wanted)
@@ -214,13 +222,18 @@ end
 function M.collect(bufnr)
   bufnr = (bufnr and bufnr ~= 0) and bufnr or vim.api.nvim_get_current_buf()
   local buf_path = vim.api.nvim_buf_get_name(bufnr)
-  local base_dir = buf_path ~= "" and vim.fn.fnamemodify(buf_path, ":p:h") or (uv.cwd() or ".")
+  local base_dir = buf_path ~= "" and vim.fn.fnamemodify(buf_path, ":p:h")
+    or (uv.cwd() or ".")
 
   local raw, fence = {}, nil
   for lnum, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
     local marker = line:match("^%s*([`~][`~][`~]+)")
     if fence then
-      if marker and marker:sub(1, 1) == fence:sub(1, 1) and #marker >= #fence then
+      if
+        marker
+        and marker:sub(1, 1) == fence:sub(1, 1)
+        and #marker >= #fence
+      then
         fence = nil
       end
     elseif marker then
@@ -265,21 +278,23 @@ function M.collect(bufnr)
       entry.file = resolved
       entry.missing = missing
       entry.anchor = anchor
-      entry.tlnum = resolved and (anchor_lnum(resolved, anchor, cache) or 1) or nil
+      entry.tlnum = resolved and (anchor_lnum(resolved, anchor, cache) or 1)
+        or nil
       table.insert(entries, entry)
     end
   end
 
   table.sort(entries, function(a, b)
-    if a.lnum == b.lnum then
-      return a.col < b.col
-    end
+    if a.lnum == b.lnum then return a.col < b.col end
     return a.lnum < b.lnum
   end)
 
   return entries
 end
 
+--- Put the cursor on the link itself.
+--- @param bufnr integer
+--- @param entry table
 local function jump_to_source(bufnr, entry)
   local win = vim.fn.bufwinid(bufnr)
   if win == -1 then
@@ -292,9 +307,15 @@ local function jump_to_source(bufnr, entry)
   vim.cmd("normal! zz")
 end
 
+--- Open the file and anchor a link points at.
+--- @param bufnr integer
+--- @param entry table
 local function open_target(bufnr, entry)
   if not entry.file then
-    vim.notify(("Target not found: %s"):format(entry.missing or entry.target), vim.log.levels.WARN)
+    vim.notify(
+      ("Target not found: %s"):format(entry.missing or entry.target),
+      vim.log.levels.WARN
+    )
     jump_to_source(bufnr, entry)
     return
   end
@@ -312,7 +333,12 @@ function M.peek()
   local col = cur[2] + 1
   local hit
   for _, entry in ipairs(M.collect(bufnr)) do
-    if entry.lnum == cur[1] and entry.kind ~= "refdef" and col >= entry.col and col <= entry.ecol then
+    if
+      entry.lnum == cur[1]
+      and entry.kind ~= "refdef"
+      and col >= entry.col
+      and col <= entry.ecol
+    then
       hit = entry
       break
     end
@@ -322,7 +348,10 @@ function M.peek()
     return
   end
   if not hit.file then
-    vim.notify(("Target not found: %s"):format(hit.missing or hit.target), vim.log.levels.WARN)
+    vim.notify(
+      ("Target not found: %s"):format(hit.missing or hit.target),
+      vim.log.levels.WARN
+    )
     return
   end
 
@@ -371,12 +400,14 @@ function M.find_links()
 
   local items = {}
   for _, entry in ipairs(entries) do
-    local display = entry.file and vim.fn.fnamemodify(entry.file, ":~:.") or entry.target
-    if entry.anchor then
-      display = display .. "#" .. entry.anchor
-    end
+    local display = entry.file and vim.fn.fnamemodify(entry.file, ":~:.")
+      or entry.target
+    if entry.anchor then display = display .. "#" .. entry.anchor end
     items[#items + 1] = {
-      text = table.concat({ KIND_LABEL[entry.kind], entry.label, entry.target, display }, " "),
+      text = table.concat(
+        { KIND_LABEL[entry.kind], entry.label, entry.target, display },
+        " "
+      ),
       entry = entry,
       kind_label = KIND_LABEL[entry.kind],
       label = entry.label ~= "" and entry.label or entry.target,
@@ -399,30 +430,30 @@ function M.find_links()
         { "  " },
         { item.label, "Title" },
         { "  ->  " },
-        { item.display_target, item.entry.file and "Directory" or "DiagnosticWarn" },
+        {
+          item.display_target,
+          item.entry.file and "Directory" or "DiagnosticWarn",
+        },
       }
     end,
-    preview = function(ctx)
-      Snacks.picker.preview.file(ctx)
-    end,
+    preview = function(ctx) Snacks.picker.preview.file(ctx) end,
     confirm = function(picker, item)
       picker:close()
-      if item then
-        open_target(bufnr, item.entry)
-      end
+      if item then open_target(bufnr, item.entry) end
     end,
     actions = {
       goto_link = function(picker, item)
         picker:close()
-        if item then
-          jump_to_source(bufnr, item.entry)
-        end
+        if item then jump_to_source(bufnr, item.entry) end
       end,
       yank_target = function(picker, item)
         picker:close()
         if item then
           vim.fn.setreg("+", item.entry.target)
-          vim.notify(("Yanked: %s"):format(item.entry.target), vim.log.levels.INFO)
+          vim.notify(
+            ("Yanked: %s"):format(item.entry.target),
+            vim.log.levels.INFO
+          )
         end
       end,
     },

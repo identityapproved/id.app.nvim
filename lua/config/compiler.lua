@@ -1,8 +1,9 @@
+-- Compiler
 -- fzf-lua frontend for compiler.nvim, plus the options it does not ship.
 --
 -- compiler.nvim has exactly one frontend, lua/compiler/telescope.lua, and
 -- hardcodes `require("telescope.config")` inside it. Telescope is disabled here in
--- favour of fzf-lua (plugins/fzf-lua.lua), so :CompilerOpen throws. Only the
+-- favour of fzf-lua (plugins/search.lua), so :CompilerOpen throws. Only the
 -- picker is telescope-bound: each language module is a plain
 -- `{ options = { { text, value }, ... }, action(value) }` pair, and the build
 -- automation utilities (Makefile, CMake, meson, gradle, package.json) are the same
@@ -14,6 +15,11 @@
 --     back by display text, which upstream does and which breaks on duplicates.
 --   * :CompilerRedo is reimplemented over the same state, so it replays the extras
 --     below as well as the plugin's own options.
+
+--    Functions:
+--      -> show  - open the compiler picker (replaces :CompilerOpen)
+--      -> redo  - replay the last selection (replaces :CompilerRedo)
+--      -> setup - override :CompilerOpen and :CompilerRedo
 
 local M = {}
 
@@ -28,21 +34,24 @@ local FINAL_MESSAGE = "--task finished--"
 --- that need an argument.
 M.extras = {
   rust = {
-    when = function()
-      return vim.uv.fs_stat("Cargo.toml") ~= nil
-    end,
+    when = function() return vim.uv.fs_stat("Cargo.toml") ~= nil end,
     options = {
       { text = "Cargo test", cmd = "cargo test" },
       -- Rust swallows stdout for passing tests; --nocapture is how you see print
       -- and dbg output.
       { text = "Cargo test (show output)", cmd = "cargo test -- --nocapture" },
       -- Also runs the #[ignore] tests, which plain `cargo test` skips.
-      { text = "Cargo test (include ignored)", cmd = "cargo test -- --include-ignored" },
+      {
+        text = "Cargo test (include ignored)",
+        cmd = "cargo test -- --include-ignored",
+      },
       {
         text = "Cargo test (filter by name)",
         prompt = "Test name filter: ",
         cmd = function(filter)
-          return "cargo test " .. vim.fn.shellescape(filter) .. " -- --nocapture"
+          return "cargo test "
+            .. vim.fn.shellescape(filter)
+            .. " -- --nocapture"
         end,
       },
       { text = "Cargo test --workspace", cmd = "cargo test --workspace" },
@@ -50,7 +59,10 @@ M.extras = {
       { text = "Cargo test --doc", cmd = "cargo test --doc" },
       -- rust.lua has clippy nowhere either, and plugins/rust.lua already points
       -- rust-analyzer's checkOnSave at it, so this is the same lints on demand.
-      { text = "Cargo clippy", cmd = "cargo clippy --all-targets -- -D warnings" },
+      {
+        text = "Cargo clippy",
+        cmd = "cargo clippy --all-targets -- -D warnings",
+      },
     },
   },
 }
@@ -83,16 +95,16 @@ local function collect(filetype)
 
   -- require_language uses dofile, not require, so this is a fresh table every
   -- call: safe to mutate, and no stale state between opens.
-  local language = utils.require_language(filetype) or utils.require_language("make") or {}
+  local language = utils.require_language(filetype)
+    or utils.require_language("make")
+    or {}
 
   local options = {}
   for _, option in ipairs(language.options or {}) do
     -- Upstream pads its list with { text = "", value = "separator" } rows for
     -- telescope's benefit (rust, python, java, dart, cs, kotlin and swift all
     -- have them). In a flat fzf list they are blank, selectable no-ops.
-    if option.value ~= "separator" then
-      table.insert(options, option)
-    end
+    if option.value ~= "separator" then table.insert(options, option) end
   end
 
   -- Options discovered from Makefile, CMakeLists.txt, meson.build, package.json...
@@ -111,28 +123,26 @@ end
 
 --- Execute one option. `replay` skips the prompt on :CompilerRedo by reusing the
 --- answer given the first time.
+-- selene: allow(global_usage)
 local function run(option, language, filetype, replay)
   if option.extra then
     if option.prompt and not replay then
       vim.ui.input({ prompt = option.prompt }, function(input)
         if input and input ~= "" then
           option = vim.tbl_extend("force", option, { answer = input })
-          M.last = { option = option, language = language, filetype = filetype }
+          M.last =
+            { option = option, language = language, filetype = filetype }
           start_task("- " .. option.text .. ": " .. input, option.cmd(input))
         end
       end)
       return
     end
     local cmd = option.cmd
-    if type(cmd) == "function" then
-      cmd = cmd(option.answer)
-    end
+    if type(cmd) == "function" then cmd = cmd(option.answer) end
     start_task("- " .. option.text, cmd)
   elseif option.bau then
     local bau = require("compiler.utils-bau").require_bau(option.bau)
-    if not bau then
-      return
-    end
+    if not bau then return end
     bau.action(option.value)
     -- Kept in sync for anything else reading compiler.nvim's globals.
     _G.compiler_redo_selection = nil
@@ -149,22 +159,31 @@ local function run(option, language, filetype, replay)
   M.last = { option = option, language = language, filetype = filetype }
 end
 
+--- Open the compiler picker for the cwd.
 function M.show()
   -- Upstream's guard: the backends compile into ./bin and glob sources from the
   -- working directory, so $HOME as cwd would scatter build output across it.
   if vim.uv.os_homedir() == vim.uv.cwd() then
-    vim.notify("You must :cd your project dir first.\nHome is not allowed as working dir.", vim.log.levels.WARN, {
-      title = "Compiler.nvim",
-    })
+    vim.notify(
+      "You must :cd your project dir first.\nHome is not allowed as working dir.",
+      vim.log.levels.WARN,
+      {
+        title = "Compiler.nvim",
+      }
+    )
     return
   end
 
   local filetype = vim.bo.filetype
   local language, options = collect(filetype)
   if vim.tbl_isempty(options) then
-    vim.notify("No compiler options for filetype '" .. filetype .. "'.", vim.log.levels.INFO, {
-      title = "Compiler.nvim",
-    })
+    vim.notify(
+      "No compiler options for filetype '" .. filetype .. "'.",
+      vim.log.levels.INFO,
+      {
+        title = "Compiler.nvim",
+      }
+    )
     return
   end
 
@@ -184,9 +203,7 @@ function M.show()
     actions = {
       ["default"] = function(selected)
         local option = selected and selected[1] and by_display[selected[1]]
-        if option then
-          run(option, language, filetype)
-        end
+        if option then run(option, language, filetype) end
       end,
     },
   })
@@ -197,9 +214,13 @@ end
 function M.redo()
   local last = M.last
   if not last then
-    vim.notify("Open the compiler and select an option before doing redo.", vim.log.levels.INFO, {
-      title = "Compiler.nvim",
-    })
+    vim.notify(
+      "Open the compiler and select an option before doing redo.",
+      vim.log.levels.INFO,
+      {
+        title = "Compiler.nvim",
+      }
+    )
     return
   end
   if last.filetype ~= vim.bo.filetype then
@@ -217,8 +238,16 @@ end
 --- creates. :CompilerToggleResults and :CompilerStop are picker-agnostic and left
 --- alone, as is the overseer "default_extended" alias setup() registers.
 function M.setup()
-  vim.api.nvim_create_user_command("CompilerOpen", M.show, { desc = "Open the compiler" })
-  vim.api.nvim_create_user_command("CompilerRedo", M.redo, { desc = "Redo the last selected compiler option" })
+  vim.api.nvim_create_user_command(
+    "CompilerOpen",
+    M.show,
+    { desc = "Open the compiler" }
+  )
+  vim.api.nvim_create_user_command(
+    "CompilerRedo",
+    M.redo,
+    { desc = "Redo the last selected compiler option" }
+  )
 end
 
 return M

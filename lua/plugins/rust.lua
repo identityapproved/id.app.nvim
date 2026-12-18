@@ -1,60 +1,98 @@
--- Rust support builds on LazyVim's `lang.rust` extra (rustaceanvim + crates.nvim
--- + codelldb debugging + rustfmt formatting). Two things the extra leaves out on
--- this host:
---   1. rust-analyzer itself -- the extra only warns if it's missing, it never
---      installs it. It's a standalone binary in Mason (no node/npm), and
---      options.lua already puts Mason's bin dir on PATH, so rustaceanvim finds it.
---   2. clippy-powered diagnostics -- the extra turns checkOnSave on but leaves the
---      command at plain `cargo check`. Point it at clippy (installed system-wide as
---      cargo-clippy) so lints run on save.
---
--- Toolchain is the system Gentoo rust-bin (rustc/cargo/rustfmt/clippy in /usr/bin).
--- NOTE: std-library completion/goto needs rust-src, which this sysroot lacks. See
--- the setup note printed after this change to enable it.
+-- Rust
+-- rust-analyzer through rustaceanvim, crate versions in Cargo.toml, and
+-- codelldb debugging. Adapted from LazyVim 16.0.3 extras/lang/rust.lua
+-- (Apache-2.0, https://github.com/LazyVim/LazyVim). Mason tools and
+-- parsers live in lsp.lua and treesitter.lua.
+-- NOTE: the toolchain is the system rust-bin; std-library completion needs
+-- rust-src, which this sysroot lacks.
+
+--    Sections:
+--      -> crates.nvim         [Cargo.toml versions]
+--      -> rustaceanvim        [rust-analyzer + debugging]
+
 return {
+  -- crates.nvim [Cargo.toml versions]
+  -- https://github.com/Saecki/crates.nvim
   {
-    "mason-org/mason.nvim",
-    opts = function(_, opts)
-      opts.ensure_installed = opts.ensure_installed or {}
-      if not vim.tbl_contains(opts.ensure_installed, "rust-analyzer") then
-        table.insert(opts.ensure_installed, "rust-analyzer")
-      end
-    end,
+    "Saecki/crates.nvim",
+    event = { "BufRead Cargo.toml" },
+    opts = {
+      completion = { crates = { enabled = true } },
+      lsp = { enabled = true, actions = true, completion = true, hover = true },
+    },
   },
 
-  -- Merge into the extra's rustaceanvim opts.
-  -- Was held at v8.0.5 because v9.0.0 hard-requires Neovim 0.12 and this host was
-  -- on stable 0.11.7. It now runs 0.12.5, so the pin moves up to the v9 major
-  -- rather than coming off entirely: rustaceanvim gates hard on the Neovim
-  -- version, and a major range keeps the next such bump from arriving unannounced
-  -- (the repo default is `version = false`, i.e. track HEAD -- see config/lazy.lua).
+  -- rustaceanvim [rust-analyzer + debugging]
+  -- https://github.com/mrcjkb/rustaceanvim
+  -- NOTE: pinned to the v9 major: it gates hard on the Neovim version, and a
+  -- major range keeps the next such bump from arriving unannounced.
   {
     "mrcjkb/rustaceanvim",
     version = "^9",
-    opts = function(_, opts)
-      opts.server = opts.server or {}
-
-      -- Advertise blink.cmp's completion capabilities to rust-analyzer. Unlike
-      -- lspconfig servers, rustaceanvim starts rust-analyzer itself, so LazyVim
-      -- never injects blink's capabilities -- without this, completions don't
-      -- show even though diagnostics work. Same pattern as python.lua does for
-      -- basedpyright. rustaceanvim deep-merges this over its own default caps,
-      -- so the rust-specific experimental capabilities are preserved.
-      local ok, blink = pcall(require, "blink.cmp")
-      if ok and blink.get_lsp_capabilities then
-        opts.server.capabilities = blink.get_lsp_capabilities(opts.server.capabilities)
-      end
-
-      -- Use clippy for on-save diagnostics (the extra enables checkOnSave but
-      -- leaves the command at plain `cargo check`).
-      opts.server.default_settings = vim.tbl_deep_extend("force", opts.server.default_settings or {}, {
-        ["rust-analyzer"] = {
-          check = {
-            command = "clippy",
-            extraArgs = { "--no-deps" },
+    ft = { "rust" },
+    opts = function()
+      local server = {
+        on_attach = function(_, bufnr)
+          require("config.keymaps").apply_ft_mappings("rust", bufnr)
+        end,
+        default_settings = {
+          ["rust-analyzer"] = {
+            cargo = {
+              allFeatures = true,
+              loadOutDirsFromCheck = true,
+              buildScripts = { enable = true },
+            },
+            checkOnSave = true,
+            -- clippy diagnostics instead of plain `cargo check`
+            check = { command = "clippy", extraArgs = { "--no-deps" } },
+            diagnostics = { enable = true },
+            procMacro = { enable = true },
+            files = {
+              exclude = {
+                ".direnv",
+                ".git",
+                ".jj",
+                ".github",
+                ".gitlab",
+                "bin",
+                "node_modules",
+                "target",
+                "venv",
+                ".venv",
+              },
+              watcher = "client",
+            },
           },
         },
-      })
+      }
+      -- NOTE: rustaceanvim starts rust-analyzer itself, so blink's
+      -- completion capabilities are passed by hand.
+      local ok, blink = pcall(require, "blink.cmp")
+      if ok and blink.get_lsp_capabilities then
+        server.capabilities = blink.get_lsp_capabilities(server.capabilities)
+      end
+      return { server = server }
+    end,
+    config = function(_, opts)
+      local codelldb = vim.fn.exepath("codelldb")
+      if codelldb ~= "" and vim.env.MASON then
+        local library_path = vim.fn.expand("$MASON/opt/lldb/lib/liblldb.so")
+        opts.dap = {
+          adapter = require("rustaceanvim.config").get_codelldb_adapter(
+            codelldb,
+            library_path
+          ),
+        }
+      end
+      vim.g.rustaceanvim =
+        vim.tbl_deep_extend("keep", vim.g.rustaceanvim or {}, opts or {})
+      if vim.fn.executable("rust-analyzer") == 0 then
+        vim.notify(
+          "rust-analyzer not found in PATH",
+          vim.log.levels.ERROR,
+          { title = "rustaceanvim" }
+        )
+      end
     end,
   },
 }

@@ -1,21 +1,33 @@
+-- Templates
+-- Insert note templates and callouts from ~/.config/nvim/templates,
+-- with {{date}}-style placeholders filled in.
+
+--    Functions:
+--      -> insert_template - pick a template for the filetype and insert it
+--      -> insert_callout  - pick a markdown callout and insert it
+
 local M = {}
 
-local function templates_root()
-  return vim.fn.stdpath("config") .. "/templates"
-end
+--- @return string
+local function templates_root() return vim.fn.stdpath("config") .. "/templates" end
 
+--- @param path string
+--- @return boolean
 local function file_exists(path)
   return (vim.uv or vim.loop).fs_stat(path) ~= nil
 end
 
+--- @param path string
+--- @return string[]?
 local function read_lines(path)
   local ok, lines = pcall(vim.fn.readfile, path)
-  if not ok then
-    return nil
-  end
+  if not ok then return nil end
   return lines
 end
 
+--- @param root string
+--- @param opts? { exclude?: fun(rel: string): boolean }
+--- @return string[] paths relative to root
 local function list_files_recursive(root, opts)
   opts = opts or {}
   local exclude = opts.exclude or function(_) return false end
@@ -35,14 +47,15 @@ local function list_files_recursive(root, opts)
     end
   end
 
-  if file_exists(root) then
-    walk(root, "")
-  end
+  if file_exists(root) then walk(root, "") end
 
   table.sort(out)
   return out
 end
 
+--- @param lines string[]
+--- @param ctx table<string, string> placeholder values
+--- @return string[]
 local function apply_placeholders(lines, ctx)
   local replaced = {}
   for _, line in ipairs(lines) do
@@ -59,10 +72,10 @@ local function apply_placeholders(lines, ctx)
   return replaced
 end
 
-local function insert_lines(lines)
-  vim.api.nvim_put(lines, "c", true, true)
-end
+--- @param lines string[]
+local function insert_lines(lines) vim.api.nvim_put(lines, "c", true, true) end
 
+--- @param opts { root: string, prompt: string, exclude?: fun(rel: string): boolean }
 local function pick_and_insert(opts)
   local fzf = require("fzf-lua")
   local root = opts.root
@@ -94,9 +107,7 @@ local function pick_and_insert(opts)
     actions = {
       ["default"] = function(selected)
         local rel = selected[1]
-        if not rel or rel == "" then
-          return
-        end
+        if not rel or rel == "" then return end
         local full = root .. "/" .. rel
         local lines = read_lines(full)
         if not lines then
@@ -109,6 +120,7 @@ local function pick_and_insert(opts)
   })
 end
 
+--- Pick a template for the current filetype and insert it.
 function M.insert_template()
   local root = templates_root()
   local ft = vim.bo.filetype
@@ -130,6 +142,7 @@ function M.insert_template()
   })
 end
 
+--- Pick a markdown callout and insert it.
 function M.insert_callout()
   local ft = vim.bo.filetype
   if ft ~= "markdown" and ft ~= "markdown_inline" then
